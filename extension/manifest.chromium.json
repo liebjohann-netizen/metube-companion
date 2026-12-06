@@ -38,5 +38,19 @@
   ],
   "optional_permissions": [
     "cookies"
+  ],
+  "content_scripts": [
+    {
+      "matches": ["https://www.youtube.com/*"],
+      "js": ["swipe-yt-bridge.js"],
+      "world": "MAIN",
+      "run_at": "document_idle"
+    },
+    {
+      "matches": ["https://www.youtube.com/*"],
+      "js": ["swipe.js"],
+      "css": ["swipe.css"],
+      "run_at": "document_idle"
+    }
   ]
 }

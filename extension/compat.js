@@ -15,7 +15,7 @@ if (typeof globalThis.browser === 'undefined' && typeof globalThis.chrome !== 'u
 
 // Desktop setup default; other instances are set on the options page. No
 // host permission: the companion answers extension origins via CORS (nginx).
-const DEFAULT_BASE = 'http://localhost:8081';
+const DEFAULT_BASE = 'http://localhost:8082';
 
 async function getBase() {
   const { base } = await browser.storage.local.get('base');

@@ -32,7 +32,16 @@ function setStatus(text, bad) {
 browser.tabs.query({ active: true, currentWindow: true }).then(async ([tab]) => {
   // Never suggest the MeTube page itself (e.g. the extension download).
   const own = (await getBase()) + '/';
-  if (tab && isWebUrl(tab.url) && !tab.url.startsWith(own)) urlInput.value = tab.url;
+  if (tab && isWebUrl(tab.url) && !tab.url.startsWith(own)) {
+    urlInput.value = tab.url;
+    // Sync server library into permanent archive and warn if this video was downloaded before.
+    browser.runtime.sendMessage({ type: 'library-status' }).then(async () => {
+      const check = await browser.runtime.sendMessage({ type: 'check-archived', url: tab.url });
+      if (check && check.archived && !status.textContent) {
+        setStatus('Hinweis: Dieses Video hattest du schon mal geladen (im Archiv).');
+      }
+    }).catch(() => {});
+  }
   // With a prefilled link the tiles take focus; if empty, paste right away.
   if (!urlInput.value) urlInput.focus();
 }).catch(() => {});
@@ -245,6 +254,21 @@ $('options').addEventListener('click', (e) => {
 $('home').addEventListener('click', async (e) => {
   e.preventDefault();
   browser.tabs.create({ url: (await getBase()) + '/' });
+});
+
+// Launch or toggle the YouTube Swipe overlay.
+$('swipe').addEventListener('click', async (e) => {
+  e.preventDefault();
+  try {
+    const [tab] = await browser.tabs.query({ active: true, currentWindow: true });
+    if (tab && tab.url && /^https:\/\/www\.youtube\.com\//.test(tab.url)) {
+      await browser.tabs.sendMessage(tab.id, { type: 'toggle-swipe', open: true });
+      window.close();
+      return;
+    }
+  } catch (_) { /* tab without content script -> open fresh YouTube tab */ }
+  await browser.tabs.create({ url: 'https://www.youtube.com/?mtc_swipe=1' });
+  window.close();
 });
 
 $('ver').textContent = 'v' + browser.runtime.getManifest().version;

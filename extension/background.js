@@ -66,7 +66,7 @@ async function detectLang(url) {
   }
 }
 
-async function send(url, kind) {
+async function send(url, kind, folder = '') {
   if (!isWebUrl(url)) throw new Error('That is not a link.');
   const base = await getBase();
   if ((url + '/').startsWith(base + '/')) throw new Error('That is the MeTube page itself, not the video.');
@@ -81,9 +81,10 @@ async function send(url, kind) {
 
   const { prefs } = await browser.storage.local.get('prefs');
   const body = Object.assign({ url }, buildPayload(kind, prefs));
+  if (folder && typeof folder === 'string') body.folder = folder;
   if (kind === 'captions') body.subtitle_language = await detectLang(url);
   checkAddResult(await extPost('/ext/add', body));
-  return { n: cookies.length, lang: body.subtitle_language };
+  return { n: cookies.length, lang: body.subtitle_language, folder };
 }
 
 async function flashBadge(bad) {
@@ -129,14 +130,258 @@ browser.contextMenus.onClicked.addListener(async (info) => {
   }
 });
 
+function normTitle(s) {
+  return String(s || '')
+    .replace(/\s*\[[A-Za-z0-9_-]{11}\]\s*$/, '')
+    .toLowerCase()
+    .replace(/[^\p{L}\p{N}]+/gu, ' ')
+    .trim();
+}
+
+const MEDIA_EXT = /\.(mp4|webm|mkv|mov|m4v|m4a|mp3|opus|ogg|wav|flac)$/i;
+
+async function recordArchive(newIds = [], newTitles = []) {
+  const { archiveIds = [], archiveTitles = [] } = await browser.storage.local.get(['archiveIds', 'archiveTitles']);
+  const idSet = new Set(archiveIds);
+  const titleSet = new Set(archiveTitles);
+  let changed = false;
+  for (const id of newIds) {
+    if (id && !idSet.has(id)) { idSet.add(id); changed = true; }
+  }
+  for (const t of newTitles) {
+    if (t && !titleSet.has(t)) { titleSet.add(t); changed = true; }
+  }
+  if (changed) {
+    await browser.storage.local.set({
+      archiveIds: Array.from(idSet),
+      archiveTitles: Array.from(titleSet),
+    });
+  }
+  return { idSet, titleSet };
+}
+
+async function libraryStatus() {
+  const base = await getBase();
+  const liveIds = new Set();
+  const liveTitles = new Set();
+  let connected = false;
+  let error = '';
+
+  try {
+    const hRes = await ifetch(base + '/ext/history');
+    if (hRes.ok) {
+      connected = true;
+      const h = await hRes.json();
+      for (const item of [].concat(h.queue || [], h.pending || [], h.done || [])) {
+        if (item.status === 'error') continue;
+        const id = ytId(item.url || '') || (typeof item.id === 'string' && /^[A-Za-z0-9_-]{11}$/.test(item.id) ? item.id : '');
+        if (id) liveIds.add(id);
+        const nt = normTitle(item.title);
+        if (nt) liveTitles.add(nt);
+      }
+    } else {
+      error = 'HTTP ' + hRes.status;
+    }
+  } catch (e) {
+    error = e.message || 'unreachable';
+  }
+
+  try {
+    const fRes = await ifetch(base + '/files/');
+    if (fRes.ok) {
+      connected = true;
+      const entries = await fRes.json();
+      for (const entry of entries) {
+        if (!entry || entry.type !== 'file' || !entry.name || !MEDIA_EXT.test(entry.name)) continue;
+        const baseName = entry.name.replace(/\.[^.]+$/, '');
+        const m = baseName.match(/\[([A-Za-z0-9_-]{11})\]$/);
+        if (m) liveIds.add(m[1]);
+        const nt = normTitle(baseName);
+        if (nt) liveTitles.add(nt);
+      }
+    }
+  } catch (_) { /* files listing is optional */ }
+
+  // Also read server-side permanent archive (.downloaded-ids.txt),
+  // Jellyfin-watched queue (.watched-ids.json), and OfflineMedia phone sync
+  // (.offlinemedia-events.json) so watched status + like/neutral/dislike
+  // ratings flow automatically back to YouTube.
+  const serverArchiveIds = new Set();
+  const serverArchiveTitles = new Set();
+  const watchedIds = [];
+  const offlineEvents = [];
+
+  try {
+    const aRes = await ifetch(base + '/ext/download/.downloaded-ids.txt');
+    if (aRes.ok) {
+      connected = true;
+      for (const line of (await aRes.text()).split('\n')) {
+        const s = line.trim();
+        if (!s) continue;
+        const [vid, ...rest] = s.split('\t');
+        if (/^[A-Za-z0-9_-]{11}$/.test(vid)) serverArchiveIds.add(vid);
+        const nt = normTitle(rest.join('\t'));
+        if (nt) serverArchiveTitles.add(nt);
+      }
+    }
+  } catch (_) { /* optional */ }
+
+  try {
+    const wRes = await ifetch(base + '/ext/download/.watched-ids.json');
+    if (wRes.ok) {
+      connected = true;
+      const wData = await wRes.json();
+      for (const entry of (wData && wData.watched) || []) {
+        const vid = entry && entry.id;
+        if (typeof vid === 'string' && /^[A-Za-z0-9_-]{11}$/.test(vid)) {
+          watchedIds.push(vid);
+          serverArchiveIds.add(vid);
+        }
+        const nt = normTitle(entry && entry.title);
+        if (nt) serverArchiveTitles.add(nt);
+      }
+    }
+  } catch (_) { /* optional */ }
+
+  try {
+    const eRes = await ifetch(base + '/ext/download/.offlinemedia-events.json');
+    if (eRes.ok) {
+      connected = true;
+      const eData = await eRes.json();
+      const rawEvents = eData && eData.events
+        ? (Array.isArray(eData.events) ? eData.events : Object.values(eData.events))
+        : [];
+      for (const ev of rawEvents) {
+        if (!ev || !ev.watched) continue;
+        const vid = ev.videoId || ev.id;
+        if (typeof vid !== 'string' || !/^[A-Za-z0-9_-]{11}$/.test(vid)) continue;
+        const rating = ['like', 'dislike', 'neutral'].includes(ev.rating) ? ev.rating : 'neutral';
+        offlineEvents.push({
+          videoId: vid,
+          title: typeof ev.title === 'string' ? ev.title : '',
+          watched: true,
+          rating,
+          updatedAt: Number(ev.updatedAt) || 0,
+        });
+        serverArchiveIds.add(vid);
+        const nt = normTitle(ev.title);
+        if (nt) serverArchiveTitles.add(nt);
+      }
+    }
+  } catch (_) { /* optional */ }
+
+  // Merge everything ever seen on the server into the permanent local archive
+  // so deleting old videos to free disk space never forgets their IDs.
+  const { idSet, titleSet } = await recordArchive(
+    new Set([...liveIds, ...serverArchiveIds]),
+    new Set([...liveTitles, ...serverArchiveTitles])
+  );
+  const { ytMarkedWatchedIds = [], ytSyncedEvents = {} } = await browser.storage.local.get([
+    'ytMarkedWatchedIds',
+    'ytSyncedEvents',
+  ]);
+  const markedSet = new Set(ytMarkedWatchedIds);
+
+  const pendingOfflineEvents = [];
+  const offlineEventIdSet = new Set();
+  for (const ev of offlineEvents) {
+    const prev = ytSyncedEvents[ev.videoId] || null;
+    const needWatched = !prev?.watchedDone && !markedSet.has(ev.videoId);
+    const needRemoveWl = !prev?.wlRemoved;
+    const needRating = (ev.rating === 'like' || ev.rating === 'dislike') && prev?.rating !== ev.rating;
+    if (needWatched || needRemoveWl || needRating) {
+      offlineEventIdSet.add(ev.videoId);
+      pendingOfflineEvents.push({
+        videoId: ev.videoId,
+        title: ev.title,
+        rating: ev.rating,
+        updatedAt: ev.updatedAt,
+        needWatched,
+        needRemoveWl,
+        needRating,
+      });
+    }
+  }
+
+  const pendingWatchedIds = watchedIds.filter((id) => !markedSet.has(id) && !offlineEventIdSet.has(id));
+
+  const onDiskCount = Math.max(liveIds.size, liveTitles.size);
+  const archiveCount = Math.max(idSet.size, titleSet.size);
+
+  return {
+    ok: connected,
+    base,
+    error,
+    ids: Array.from(idSet),
+    titles: Array.from(titleSet),
+    count: archiveCount,
+    onDiskCount,
+    archiveCount,
+    watchedCount: watchedIds.length + offlineEvents.length,
+    pendingWatchedIds,
+    pendingOfflineEvents,
+  };
+}
+
 browser.runtime.onMessage.addListener((msg, _sender, reply) => {
   if (msg && msg.type === 'forget') {
     dropPending(msg.url).then(() => reply(true), () => reply(false));
     return true;
   }
+  if (msg && msg.type === 'library-status') {
+    libraryStatus().then(reply, (e) => reply({
+      ok: false, error: e.message, ids: [], titles: [],
+      count: 0, onDiskCount: 0, archiveCount: 0, watchedCount: 0,
+      pendingWatchedIds: [], pendingOfflineEvents: [],
+    }));
+    return true;
+  }
+  if (msg && msg.type === 'confirm-offline-events') {
+    const results = Array.isArray(msg.results) ? msg.results : [];
+    browser.storage.local.get(['ytSyncedEvents', 'ytMarkedWatchedIds']).then(
+      async ({ ytSyncedEvents = {}, ytMarkedWatchedIds = [] }) => {
+        const markedSet = new Set(ytMarkedWatchedIds);
+        for (const r of results) {
+          if (!r || !r.videoId) continue;
+          const prev = ytSyncedEvents[r.videoId] || {};
+          ytSyncedEvents[r.videoId] = {
+            watchedDone: Boolean(prev.watchedDone || r.watchedDone),
+            wlRemoved: Boolean(prev.wlRemoved || r.wlRemoved),
+            rating: r.ratingSynced ? r.rating : (prev.rating || 'neutral'),
+            updatedAt: r.updatedAt || Date.now(),
+          };
+          if (r.watchedDone) markedSet.add(r.videoId);
+        }
+        await browser.storage.local.set({
+          ytSyncedEvents,
+          ytMarkedWatchedIds: Array.from(markedSet),
+        });
+        reply({ ok: true, count: results.length });
+      },
+      () => reply({ ok: false })
+    );
+    return true;
+  }
+  if (msg && msg.type === 'confirm-yt-watched') {
+    const incoming = Array.isArray(msg.ids) ? msg.ids : [];
+    browser.storage.local.get('ytMarkedWatchedIds').then(async ({ ytMarkedWatchedIds = [] }) => {
+      const s = new Set(ytMarkedWatchedIds);
+      for (const id of incoming) if (id) s.add(id);
+      await browser.storage.local.set({ ytMarkedWatchedIds: Array.from(s) });
+      reply({ ok: true, total: s.size });
+    }, () => reply({ ok: false }));
+    return true;
+  }
+  if (msg && msg.type === 'check-archived') {
+    const id = ytId(msg.url || '');
+    browser.storage.local.get('archiveIds').then(({ archiveIds = [] }) => {
+      reply({ archived: !!(id && archiveIds.includes(id)), id });
+    }, () => reply({ archived: false, id: '' }));
+    return true;
+  }
   if (!msg || msg.type !== 'send') return false;
-  startSend(msg.url, msg.kind)
-    .then((r) => { reply({ ok: true, withCookies: r.n > 0, lang: r.lang, url: r.url }); })
+  startSend(msg.url, msg.kind, msg.folder || '')
+    .then((r) => { reply({ ok: true, withCookies: r.n > 0, lang: r.lang, url: r.url, folder: r.folder }); })
     .catch((e) => reply({ ok: false, message: e.message }));
   return true;
 });
@@ -144,12 +389,14 @@ browser.runtime.onMessage.addListener((msg, _sender, reply) => {
 // If the popup closes mid-send, Chromium may stop the service worker. So the
 // job goes into an outbox before the first network call and is picked up
 // again on the next alarm.
-async function startSend(url, kind) {
+async function startSend(url, kind, folder = '') {
   url = canonical(url);
-  await browser.storage.local.set({ outbox: { url, kind } });
+  await browser.storage.local.set({ outbox: { url, kind, folder } });
   await ensureAlarm();
   try {
-    const r = await send(url, kind);
+    const r = await send(url, kind, folder);
+    const id = ytId(url);
+    if (id) await recordArchive([id], []);
     await trackJob(url);
     await browser.storage.local.set({ last: { url } });
     watchFast(url).catch(() => {});
@@ -267,7 +514,7 @@ async function checkJobs() {
   if (outbox) {
     // Only redo if the first attempt really created nothing.
     if (!all.some((i) => i.url === outbox.url)) {
-      try { await send(outbox.url, outbox.kind); } catch (_) { /* the result shows up in the history */ }
+      try { await send(outbox.url, outbox.kind, outbox.folder || ''); } catch (_) { /* the result shows up in the history */ }
     }
     await browser.storage.local.remove('outbox');
     await trackJob(outbox.url);
