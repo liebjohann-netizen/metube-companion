@@ -7,7 +7,8 @@
   display: flex;
   flex-direction: column;
   align-items: center;
-  justify-content: center;
+  justify-content: safe center;
+  overflow-y: auto;
   gap: 14px;
   padding: 18px 16px;
   box-sizing: border-box;
@@ -20,7 +21,7 @@
 }
 
 .mtc-header {
-  width: min(740px, 94vw);
+  width: min(740px, 94vw, calc(50vh * 16 / 9)); /* Video bleibt 16:9 und mittig */
   display: flex;
   flex-wrap: wrap;
   align-items: center;
@@ -106,7 +107,7 @@
 #mtc-close:hover { background: rgba(255, 255, 255, 0.18); color: #fff; }
 
 .mtc-topbar {
-  width: min(740px, 94vw);
+  width: min(740px, 94vw, calc(50vh * 16 / 9)); /* Video bleibt 16:9 und mittig */
   display: flex;
   flex-wrap: wrap;
   align-items: center;
@@ -170,7 +171,7 @@
 
 .mtc-stage {
   position: relative;
-  width: min(740px, 94vw);
+  width: min(740px, 94vw, calc(50vh * 16 / 9)); /* Video bleibt 16:9 und mittig */
   display: flex;
   justify-content: center;
 }
@@ -193,7 +194,6 @@
 
 #mtc-media {
   aspect-ratio: 16 / 9;
-  max-height: 50vh;
   background: #000 center / cover no-repeat;
   position: relative;
 }
