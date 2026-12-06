@@ -564,3 +564,45 @@ browser.notifications.onClicked.addListener(async (id) => {
 });
 
 browser.runtime.onStartup.addListener(() => { checkJobs().catch(() => {}); });
+
+// Unpacked install (development): watch the extension's own files and reload
+// itself when they change, so nobody has to click reload in the extensions page.
+// Store-installed copies (installType 'normal') skip all of this.
+const DEV_RELOAD_ALARM = 'dev-auto-reload';
+const DEV_WATCH = ['manifest.json', 'background.js', 'compat.js', 'swipe.js', 'swipe.css', 'swipe-yt-bridge.js', 'popup.js', 'shared.js'];
+
+async function devFingerprint() {
+  const texts = await Promise.all(DEV_WATCH.map((f) =>
+    fetch(browser.runtime.getURL(f), { cache: 'no-store' }).then((r) => (r.ok ? r.text() : '')).catch(() => '')));
+  const hash = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(texts.join('\0')));
+  return Array.from(new Uint8Array(hash), (b) => b.toString(16).padStart(2, '0')).join('');
+}
+
+async function devCheckReload() {
+  const self = await browser.management.getSelf();
+  if (self.installType !== 'development') return;
+  const now = await devFingerprint();
+  const { devFp } = await browser.storage.session.get('devFp');
+  if (!devFp) { await browser.storage.session.set({ devFp: now }); return; }
+  if (devFp !== now) browser.runtime.reload();
+}
+
+browser.management.getSelf().then((self) => {
+  if (self.installType !== 'development') return;
+  browser.alarms.create(DEV_RELOAD_ALARM, { periodInMinutes: 0.5 });
+  devCheckReload().catch(() => {});
+}).catch(() => {});
+
+browser.alarms.onAlarm.addListener((alarm) => {
+  if (alarm.name === DEV_RELOAD_ALARM) devCheckReload().catch(() => {});
+});
+
+// After such a reload the old swipe overlay in open YouTube tabs is cut off from
+// the extension. Reload those tabs, except one that is playing sound right now.
+browser.runtime.onInstalled.addListener(async ({ reason }) => {
+  if (reason !== 'update') return;
+  try {
+    const tabs = await browser.tabs.query({ url: 'https://www.youtube.com/*' });
+    for (const t of tabs) if (!t.audible) browser.tabs.reload(t.id);
+  } catch (_) { /* no host permission: tabs stay as they are */ }
+});
