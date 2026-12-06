@@ -504,17 +504,37 @@
     durBadge.textContent = '';
   }
 
+  // Variety: YouTube's home feed amplifies itself (liked channels come back
+  // ever more often). Prefer a channel that was not among the last 5 cards and
+  // has been shown least often this session; queue order breaks ties.
+  const channelSeen = new Map();
+  const recentChannels = [];
+  const chKey = (v) => String(v.channel || '').trim().toLowerCase();
+
   function popNextValid() {
-    while (queue.length) {
-      const candidate = queue.shift();
-      queuedIds.delete(candidate.id);
-      if (isAlreadyDownloaded(candidate)) {
-        filteredDupIds.add(candidate.id);
-        continue;
-      }
-      return candidate;
+    for (let i = queue.length - 1; i >= 0; i--) {
+      if (!isAlreadyDownloaded(queue[i])) continue;
+      filteredDupIds.add(queue[i].id);
+      queuedIds.delete(queue[i].id);
+      queue.splice(i, 1);
     }
-    return null;
+    if (!queue.length) return null;
+    let best = 0;
+    let bestScore = Infinity;
+    queue.forEach((v, i) => {
+      const k = chKey(v);
+      const score = k ? (recentChannels.includes(k) ? 1000 : 0) + (channelSeen.get(k) || 0) * 10 + i : i;
+      if (score < bestScore) { best = i; bestScore = score; }
+    });
+    const [item] = queue.splice(best, 1);
+    queuedIds.delete(item.id);
+    const k = chKey(item);
+    if (k) {
+      channelSeen.set(k, (channelSeen.get(k) || 0) + 1);
+      recentChannels.push(k);
+      if (recentChannels.length > 5) recentChannels.shift();
+    }
+    return item;
   }
 
   async function next() {
