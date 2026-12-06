@@ -1,6 +1,18 @@
-# MeTube Companion
+# MeTube Companion (Modified Version)
 
-> **Installing with an AI assistant?** Give it the link to this repository and ask it to follow [INSTALL.md](INSTALL.md). It explains what MeTube Companion is and walks through every decision (where to run it, automatic deletion, cookies, updates).
+> [!IMPORTANT]
+> **Original project by [Falk Loewert](https://github.com/falkloewert):**
+> This repository is a **modified version** of **[falkloewert/metube-companion](https://github.com/falkloewert/metube-companion)** (MIT License, Copyright © 2026 Falk Loewert).
+> All credit for MeTube Companion — the web UI, browser extension, backend, and documentation — goes to Falk Loewert.
+>
+> **What is modified here:** Personal additions to the browser extension (`extension/`), adding a YouTube-Swipe overlay and an OfflineMedia sync/feedback channel (Watch Later, watched status, like/dislike).
+> For the original project, official builds, and support, please visit **[github.com/falkloewert/metube-companion](https://github.com/falkloewert/metube-companion)**.
+>
+> *(Dies ist eine modifizierte Version von [Falk Loewerts MeTube Companion](https://github.com/falkloewert/metube-companion), ergänzt um YouTube-Swipe und OfflineMedia-Sync in der Browser-Erweiterung.)*
+
+---
+
+> **Installing with an AI assistant?** Give it the link to the [original repository](https://github.com/falkloewert/metube-companion) and ask it to follow [INSTALL.md](INSTALL.md). It explains what MeTube Companion is and walks through every decision (where to run it, automatic deletion, cookies, updates).
 
 A friendlier web UI and browser extension for [MeTube](https://github.com/alexta69/metube), the self-hosted web UI for yt-dlp. It runs next to a stock MeTube instance and does not modify it.
 
@@ -60,7 +72,7 @@ Mount the MeTube download folder at `/downloads`. The container listens on port 
 
 **"Sign in to confirm you're not a bot"?** YouTube sometimes blocks requests without a signed-in session, especially for audio and transcripts. Send your YouTube cookies with the browser extension (tick "Send my cookies" in its settings; it then sends them with every YouTube link) or upload a `cookies.txt` under *Cookies* in the web UI. Cookies expire; send them again when the message comes back.
 
-**Which languages do transcripts support?** For YouTube the companion picks the spoken language: the original audio track (also for AI-dubbed videos), else the only automatic caption track, else manual captions. English stays English, everything else currently becomes German ([#15](../../issues/15) plans any language).
+**Which languages do transcripts support?** For YouTube the companion picks the spoken language: the original audio track (also for AI-dubbed videos), else the only automatic caption track, else manual captions. English stays English, everything else currently becomes German ([#15](https://github.com/falkloewert/metube-companion/issues/15) plans any language).
 
 **Why do formats show up as separate files?** MeTube keeps one history entry per link. The companion groups the files of a video by the video ID in the file name (`OUTPUT_TEMPLATE` with `[%(id)s]`), so older files without the ID are grouped by title only.
 
@@ -70,7 +82,7 @@ Mount the MeTube download folder at `/downloads`. The container listens on port 
 `YTDL_OPTIONS: '{"postprocessors":[{"key":"Exec","exec_cmd":"curl -s -d %(title)q https://ntfy.sh/YOUR_TOPIC","when":"after_move"}]}'`
 It fires for video and audio downloads, not for text or image only. The browser extension notifies on its own.
 
-**Does it work with sites other than YouTube?** Downloading works for every site yt-dlp supports. Previews, grouping by ID and language detection are YouTube-only for now ([#16](../../issues/16)).
+**Does it work with sites other than YouTube?** Downloading works for every site yt-dlp supports. Previews, grouping by ID and language detection are YouTube-only for now ([#16](https://github.com/falkloewert/metube-companion/issues/16)).
 
 More in the troubleshooting table of [INSTALL.md](INSTALL.md#6-troubleshooting).
 
@@ -84,7 +96,7 @@ MeTube Companion has **no user accounts**. Run it on your home network or behind
 
 ## Contributing
 
-Bug reports and ideas are welcome as [issues](../../issues); failed downloads have a report button that prefills one. See [CONTRIBUTING.md](CONTRIBUTING.md) and, for AI agents changing the code, [AGENTS.md](AGENTS.md).
+Bug reports and ideas for the original MeTube Companion are welcome as [upstream issues](https://github.com/falkloewert/metube-companion/issues); failed downloads have a report button that prefills one. See [CONTRIBUTING.md](CONTRIBUTING.md) and, for AI agents changing the code, [AGENTS.md](AGENTS.md).
 
 ## Repository layout
 
@@ -96,4 +108,4 @@ Bug reports and ideas are welcome as [issues](../../issues); failed downloads ha
 
 ## License
 
-[MIT](LICENSE). MeTube Companion is an independent project and not affiliated with MeTube or yt-dlp.
+[MIT](LICENSE) — Copyright © 2026 [Falk Loewert](https://github.com/falkloewert). Original project: [falkloewert/metube-companion](https://github.com/falkloewert/metube-companion). MeTube Companion is an independent project and not affiliated with MeTube or yt-dlp.
