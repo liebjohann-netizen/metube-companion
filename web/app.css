@@ -200,3 +200,33 @@ a.title:hover { text-decoration: underline; }
   background: var(--soft); color: inherit; font: inherit;
 }
 .row label { align-self: center; min-width: 110px; font-size: 14px; }
+
+/* Schedule card (optional, PLAN_URL) */
+.plan { padding: 16px; display: flex; flex-direction: column; gap: 12px; }
+.plan-nums { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 8px; }
+.plan-nums > div { background: var(--soft); border-radius: 16px; padding: 10px 12px; display: flex; flex-direction: column; min-width: 0; }
+.plan-nums .num { font-size: 22px; font-weight: 650; letter-spacing: -0.01em; font-variant-numeric: tabular-nums; }
+.plan-nums .lbl { font-size: 12px; color: var(--muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.plan-chart { display: grid; grid-template-columns: repeat(14, minmax(0, 1fr)); gap: 4px; height: 120px; }
+.pc { display: flex; flex-direction: column; align-items: center; min-width: 0; border-radius: 8px; }
+.pc:hover { background: var(--soft); }
+.pv { font-size: 11px; color: var(--muted); height: 16px; font-variant-numeric: tabular-nums; }
+.pb { flex: 1; width: 60%; max-width: 22px; display: flex; align-items: flex-end; }
+.pb i { display: block; width: 100%; min-height: 0; background: var(--accent); border-radius: 4px 4px 0 0; }
+.pd { font-size: 10px; color: var(--muted); padding-top: 4px; white-space: nowrap; }
+.plan-line { margin: 0; font-size: 14px; font-variant-numeric: tabular-nums; }
+.plan-line.warn { color: var(--bad); font-size: 13px; }
+.plan-line[hidden] { display: none; }
+.plan-clusters { list-style: none; margin: 0; padding: 0; display: grid; gap: 4px; font-size: 14px; font-variant-numeric: tabular-nums; }
+.plan-clusters summary { display: flex; gap: 10px; align-items: baseline; cursor: pointer; padding: 6px 0; border-bottom: 1px solid var(--line); }
+.plan-clusters .cl-time { min-width: 8.5em; color: var(--muted); }
+.plan-clusters .cl-folder { flex: 1; font-weight: 600; }
+.plan-clusters .cl-count { color: var(--muted); }
+.plan-clusters ul { margin: 4px 0 8px; padding-left: 1.2em; color: var(--muted); font-size: 13px; }
+.plan-clusters .cl-age { white-space: nowrap; }
+.plan-note { margin: 0; font-size: 12px; color: var(--muted); }
+@media (max-width: 480px) {
+  .plan-nums { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .plan-chart { gap: 2px; }
+  .pd { font-size: 9px; }
+}

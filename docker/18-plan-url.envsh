@@ -1,0 +1,14 @@
+#!/bin/sh
+# PLAN_URL (optional, e.g. http://media-hub:8080/api/youtube-plan): a JSON
+# source with start times, downloads per day and a forecast. The web UI shows
+# it as the "Schedule" card. Empty: /plan answers 404 and the card stays hidden.
+u="${PLAN_URL:-}"
+if [ -z "$u" ]; then
+  export PLAN_PROXY='return 404;'
+else
+  # Goes into the nginx config verbatim.
+  printf '%s' "$u" | grep -Eqx 'http://[A-Za-z0-9._-]+(:[0-9]{1,5})?(/[A-Za-z0-9._/-]*)?' || { echo "PLAN_URL must be http://host[:port]/path (got '$u')" >&2; exit 1; }
+  # A variable makes nginx resolve the host per request, so a missing plan
+  # service never stops the companion from starting.
+  export PLAN_PROXY="set \$plan_up $u; proxy_pass \$plan_up;"
+fi

@@ -293,6 +293,18 @@ server {
         add_header Cache-Control "no-store" always;
     }
 
+    # Optional schedule/statistics source (PLAN_URL, docker/18-plan-url.envsh).
+    location = /plan {
+        if ($auth_ok = 0) {
+            return 401;
+        }
+        resolver ${NGINX_LOCAL_RESOLVERS} valid=30s ipv6=off;
+        proxy_read_timeout 15s;
+        add_header Cache-Control "no-store" always;
+        access_log off;
+        ${PLAN_PROXY}
+    }
+
     # Settings for the web UI.
     location = /config.js {
         default_type application/javascript;

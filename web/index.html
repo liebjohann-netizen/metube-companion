@@ -46,6 +46,23 @@
       <p id="status" class="status" role="status" aria-live="polite"></p>
     </section>
 
+    <section class="group" id="plan" aria-labelledby="plan-title" hidden>
+      <h2 id="plan-title" data-i18n>Schedule</h2>
+      <div class="card plan">
+        <div class="plan-nums">
+          <div><span class="num" id="plan-today">–</span><span class="lbl" data-i18n>Today</span></div>
+          <div><span class="num" id="plan-yesterday">–</span><span class="lbl" data-i18n>Yesterday</span></div>
+          <div><span class="num" id="plan-avg">–</span><span class="lbl" data-i18n>Per day (7 days)</span></div>
+          <div><span class="num" id="plan-cap">–</span><span class="lbl" data-i18n>Max. per day</span></div>
+        </div>
+        <div class="plan-chart" id="plan-chart" role="img" aria-label="Finished downloads per day, last 14 days"></div>
+        <p class="plan-line" id="plan-forecast"></p>
+        <ol class="plan-clusters" id="plan-clusters"></ol>
+        <p class="plan-line warn" id="plan-blocked" hidden></p>
+        <p class="plan-note" data-i18n>Estimate. Downloads only run while the computer is awake.</p>
+      </div>
+    </section>
+
     <section class="group" aria-labelledby="active-title" hidden>
       <h2 id="active-title" data-i18n>Running</h2>
       <ul id="active" class="list"></ul>

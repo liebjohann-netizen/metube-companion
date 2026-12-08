@@ -11,6 +11,13 @@
   document.documentElement.lang = 'de';
   window.I18N = {
     // index.html
+    'Schedule': 'Zeitplan',
+    'Today': 'Heute',
+    'Yesterday': 'Gestern',
+    'Per day (7 days)': 'Pro Tag (7 Tage)',
+    'Max. per day': 'Max. pro Tag',
+    'Finished downloads per day, last 14 days': 'Fertige Downloads pro Tag, letzte 14 Tage',
+    'Estimate. Downloads only run while the computer is awake.': 'Schätzung. Downloads laufen nur, solange der Rechner wach ist.',
     'Connected': 'Verbunden',
     'Offline': 'Offline',
     '<strong>This instance is protected.</strong> Enter the access token (COMPANION_TOKEN) once; this browser remembers it.':
@@ -179,5 +186,23 @@
     'Cookies removed.': 'Cookies entfernt.',
     'The shared content had no link.': 'Der geteilte Inhalt enthielt keinen Link.',
     'Link taken over. Tap Video, Audio or Text.': 'Link übernommen. Tippe auf Video, Audio oder Text.',
+    // app.js: schedule
+    'Waiting since {since}, starts {from}–{to} (in {a}–{b} min)': 'Wartet seit {since}, Start {from}–{to} (in {a}–{b} Min.)',
+    'Starts {from}–{to} (in {a}–{b} min)': 'Start {from}–{to} (in {a}–{b} Min.)',
+    'Starts any minute (by {to})': 'Startet jeden Moment (bis {to})',
+    '{n} finished on {day}': '{n} fertig am {day}',
+    '{n} blocked (429)': '{n} gesperrt (429)',
+    'Planned': 'Geplant',
+    'Unsorted': 'Unsortiert',
+    '{n} d ago': 'vor {n} T.',
+    '{n} mo. ago': 'vor {n} Mon.',
+    '{n} y ago': 'vor {n} J.',
+    'uploaded {date} ({age})': 'hochgeladen {date} ({age})',
+    '{n} job': '{n} Video',
+    '{n} jobs': '{n} Videos',
+    'rest of today': 'heute noch',
+    'Nothing planned.': 'Nichts geplant.',
+    '{n} jobs blocked by YouTube (429), the next one is retried from {time}.': '{n} Jobs von YouTube gesperrt (429), der nächste wird ab {time} neu versucht.',
+    '{n} jobs blocked by YouTube (429).': '{n} Jobs von YouTube gesperrt (429).',
   };
 })();

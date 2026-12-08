@@ -537,7 +537,9 @@ function update(n, item, where) {
   if (web) title.href = item.url; else title.removeAttribute('href');
   const run = running ? progress(item, progs) : null;
   const fallbackMeta = failed ? failReason(item) : item.status === 'finished' ? t('done') : (item.msg || item.status || '');
-  li.querySelector('.meta').textContent = run ? run.verb : (finished && ageText(n.files)) || fallbackMeta;
+  const waitMeta = running && (!run || run.pct === null) ? planMeta(item.url) : '';
+  const up = uploadedText(uploadedOf(item.url));
+  li.querySelector('.meta').textContent = [waitMeta || (run ? run.verb : (finished && ageText(n.files)) || fallbackMeta), up].filter(Boolean).join(' · ');
   li.querySelector('.meta').title = finished && KEEP_DAYS ? t('Files are deleted automatically {n} days after download.', { n: KEEP_DAYS }) : '';
 
   li.classList.toggle('running', running);
@@ -926,6 +928,101 @@ el.cookieDelete.addEventListener('click', async () => {
   }
 });
 
+// ---- Schedule (optional, PLAN_URL) ------------------------------------------
+// Start times per running job, finished downloads per day and a forecast from
+// an external source (e.g. the media hub). Without PLAN_URL /plan is a 404 and
+// the card stays hidden.
+const PLAN_MS = 30000;
+const escapeHtml = (s) => String(s).replace(/[&<>"']/g, (c) => '&#' + c.charCodeAt(0) + ';');
+let plan = null;
+const planByUrl = new Map();
+
+const clock = (s) => new Date(s * 1000).toLocaleTimeString(document.documentElement.lang, { hour: '2-digit', minute: '2-digit' });
+const dayName = (iso) => new Date(iso + 'T12:00:00').toLocaleDateString(document.documentElement.lang, { weekday: 'short', day: '2-digit' });
+const mins = (s) => Math.max(0, Math.round(s / 60));
+const isToday = (iso) => iso === new Date().toLocaleDateString('sv-SE');
+
+// "uploaded 06/04/2026 (6 mo. ago)" for a YouTube URL, or '' when the plan has no date.
+const ytId = (url) => (String(url).match(/(?:[?&]v=|youtu\.be\/|shorts\/)([\w-]{11})/) || [])[1];
+const uploadedOf = (url) => (plan && plan.uploaded && plan.uploaded[ytId(url)]) || '';
+function uploadedText(iso) {
+  if (!iso) return '';
+  const d = new Date(iso + 'T12:00:00');
+  const days = Math.floor((Date.now() - d) / 86400000);
+  const age = days < 1 ? t('today') : days < 31 ? t('{n} d ago', { n: days })
+    : days < 365 ? t('{n} mo. ago', { n: Math.floor(days / 30.4) })
+      : t('{n} y ago', { n: (days / 365.25).toFixed(1).replace('.', document.documentElement.lang === 'de' ? ',' : '.') });
+  return t('uploaded {date} ({age})', { date: d.toLocaleDateString(document.documentElement.lang), age });
+}
+
+// Meta line of a running job that waits for its start, or '' when unknown.
+function planMeta(url) {
+  const p = planByUrl.get(url);
+  if (!p || !p.start_lo || p.percent != null) return '';
+  const now = Date.now() / 1000;
+  if (p.start_lo > now) {
+    const vars = { from: clock(p.start_lo), to: clock(p.start_hi), a: mins(p.start_lo - now), b: mins(p.start_hi - now) };
+    return p.pause_since
+      ? t('Waiting since {since}, starts {from}–{to} (in {a}–{b} min)', { ...vars, since: clock(p.pause_since) })
+      : t('Starts {from}–{to} (in {a}–{b} min)', vars);
+  }
+  return t('Starts any minute (by {to})', { to: clock(p.start_hi) });
+}
+
+function renderPlan() {
+  const box = $('plan');
+  box.hidden = !plan;
+  if (!plan) return;
+  const fmt = (n) => String(n).replace('.', document.documentElement.lang === 'de' ? ',' : '.');
+  $('plan-today').textContent = plan.today;
+  $('plan-yesterday').textContent = plan.yesterday;
+  $('plan-avg').textContent = fmt(plan.avg7);
+  $('plan-cap').textContent = '~' + plan.capacity_per_day;
+
+  const days = plan.days || [];
+  const max = Math.max(1, ...days.map((d) => d.count));
+  $('plan-chart').innerHTML = days.map((d) => {
+    const tip = t('{n} finished on {day}', { n: d.count, day: dayName(d.date) }) + (d.blocks ? ' · ' + t('{n} blocked (429)', { n: d.blocks }) : '');
+    return '<div class="pc" title="' + escapeHtml(tip) + '"><span class="pv">' + (d.count || '') + '</span>' +
+      '<span class="pb"><i style="height:' + (d.count / max) * 100 + '%"></i></span>' +
+      '<span class="pd">' + escapeHtml(String(Number(d.date.slice(8)))) + '</span></div>';
+  }).join('');
+
+  const fc = plan.forecast || [];
+  $('plan-forecast').innerHTML = fc.length
+    ? '<strong>' + escapeHtml(t('Planned')) + ':</strong> ' + fc.map((f) =>
+      escapeHtml(isToday(f.date) ? t('rest of today') : dayName(f.date)) + ' <strong>' + f.count + '</strong>').join(' · ')
+    : escapeHtml(t('Nothing planned.'));
+  // Next clusters: consecutive jobs of the same folder with their time window.
+  const when = (ts) => (new Date(ts * 1000).toDateString() === new Date().toDateString() ? '' : dayName(new Date(ts * 1000).toLocaleDateString('sv-SE')) + ' ') + clock(ts);
+  $('plan-clusters').innerHTML = (plan.clusters || []).map((c) =>
+    '<li><details><summary><span class="cl-time">' + escapeHtml(when(c.start) + (c.count > 1 ? ' – ' + clock(c.end) : '')) + '</span>' +
+    '<span class="cl-folder">' + escapeHtml(c.folder || t('Unsorted')) + '</span>' +
+    '<span class="cl-count">' + escapeHtml(c.count === 1 ? t('{n} job', { n: 1 }) : t('{n} jobs', { n: c.count })) + '</span></summary>' +
+    '<ul>' + c.videos.map((v) => '<li>' + escapeHtml(v.title || '') +
+      (v.uploaded ? ' <span class="cl-age">· ' + escapeHtml(uploadedText(v.uploaded)) + '</span>' : '') + '</li>').join('') +
+    '</ul></details></li>').join('');
+  const blocked = $('plan-blocked');
+  blocked.hidden = !plan.blocked;
+  if (plan.blocked) {
+    blocked.textContent = plan.guard_next
+      ? t('{n} jobs blocked by YouTube (429), the next one is retried from {time}.', { n: plan.blocked, time: clock(plan.guard_next) })
+      : t('{n} jobs blocked by YouTube (429).', { n: plan.blocked });
+  }
+}
+
+async function loadPlan() {
+  try {
+    const res = await fetch('/plan', { cache: 'no-store' });
+    plan = res.ok ? await res.json() : null;
+  } catch {
+    plan = null;
+  }
+  planByUrl.clear();
+  ((plan && plan.queue) || []).forEach((q) => planByUrl.set(q.url, q));
+  renderPlan();
+}
+
 // ---- Share on mobile --------------------------------------------------------
 // Installed as an app, the page appears in the share menu (manifest.json,
 // share_target). Android sends the link as ?url= or hides it in ?text=
@@ -953,6 +1050,8 @@ loadTrash();
 // Poll less often in the background, but keep going so the tab counter works.
 let tick = 0;
 setInterval(() => { tick += 1; if (!document.hidden || tick % 5 === 0) refresh(); }, POLL_MS);
+loadPlan();
+setInterval(() => { if (!document.hidden) loadPlan(); }, PLAN_MS);
 document.addEventListener('visibilitychange', () => {
   if (document.hidden) return;
   unseen = 0;
