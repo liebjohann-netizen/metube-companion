@@ -305,6 +305,16 @@ server {
         ${PLAN_PROXY}
     }
 
+    location = /plan/now {
+        if ($auth_ok = 0) {
+            return 401;
+        }
+        resolver ${NGINX_LOCAL_RESOLVERS} valid=30s ipv6=off;
+        proxy_read_timeout 40s;
+        add_header Cache-Control "no-store" always;
+        ${PLAN_NOW_PROXY}
+    }
+
     # Settings for the web UI.
     location = /config.js {
         default_type application/javascript;

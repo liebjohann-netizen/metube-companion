@@ -355,12 +355,54 @@
     return { ok: true };
   }
 
+  function isChipSelected(chip) {
+    if (!chip) return false;
+    if (chip.hasAttribute('selected') || chip.getAttribute('aria-selected') === 'true') return true;
+    const inner = chip.querySelector('[aria-selected="true"], .iron-selected');
+    return !!inner;
+  }
+
+  function findHomeChip(mode) {
+    const rx = mode === 'all'
+      ? /^(alle|all)$/i
+      : /^(neu für dich|neu für mich|new to you)$/i;
+    const scopes = document.querySelectorAll('ytd-feed-filter-chip-bar-renderer, yt-chip-cloud-renderer');
+    const candidates = [];
+    for (const scope of scopes) {
+      if (scope.closest('#mtc-overlay, #ys-overlay')) continue;
+      for (const node of scope.querySelectorAll('yt-chip-cloud-chip-renderer, chip-shape, [role="tab"]')) {
+        candidates.push(node);
+      }
+    }
+    for (const node of candidates) {
+      const label = (node.textContent || '').replace(/\s+/g, ' ').trim();
+      if (rx.test(label)) return node;
+    }
+    return null;
+  }
+
+  function getNewToYouState() {
+    const chip = findHomeChip('newToYou');
+    return { available: !!chip, active: isChipSelected(chip) };
+  }
+
+  function selectHomeChip(mode) {
+    const chip = findHomeChip(mode === 'all' ? 'all' : 'newToYou');
+    if (!chip) return { ok: false, reason: 'chip-not-found', ...getNewToYouState() };
+    const clickable = chip.querySelector('button, #chip-container, a') || chip;
+    try { clickable.click(); } catch (_) { chip.click(); }
+    return { ok: true, mode: mode === 'all' ? 'all' : 'newToYou', active: mode !== 'all' };
+  }
+
   async function handleAction(action, payload) {
     if (action === 'status') {
-      return { ok: true, loggedIn: isLoggedIn() };
+      return { ok: true, loggedIn: isLoggedIn(), newToYou: getNewToYouState() };
     }
     if (action === 'scan') {
-      return { ok: true, loggedIn: isLoggedIn(), videos: scanPage() };
+      return { ok: true, loggedIn: isLoggedIn(), newToYou: getNewToYouState(), videos: scanPage() };
+    }
+    if (action === 'selectChip') {
+      return selectHomeChip(payload?.mode);
     }
     if (action === 'like') {
       if (!validVideoId(payload?.videoId)) return { ok: false, reason: 'invalid-id' };

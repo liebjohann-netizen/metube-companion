@@ -122,7 +122,7 @@ a.title:hover { text-decoration: underline; }
 .act:disabled { opacity: .5; pointer-events: none; }
 .act.del { position: relative; overflow: hidden; color: var(--muted); transition: width .25s var(--out), background .2s, color .2s; }
 /* Open original and delete sit on the right. */
-.act.open { margin-left: auto; }
+.act.open, .act.now { margin-left: auto; }
 .act.del:hover, .act.del.armed { background: var(--bad-fill); color: var(--on); }
 /* Confirmation with a word instead of color only, countdown like the tiles */
 .act.del .ask { display: none; font-size: 13px; font-weight: 600; white-space: nowrap; }
@@ -230,3 +230,10 @@ a.title:hover { text-decoration: underline; }
   .plan-chart { gap: 2px; }
   .pd { font-size: 9px; }
 }
+
+/* Already watched: collapsed group at the bottom, the heading is the toggle. */
+details.watched > summary { list-style: none; cursor: pointer; }
+details.watched > summary::-webkit-details-marker { display: none; }
+details.watched > summary h2::after { content: " ▸"; }
+details.watched[open] > summary h2::after { content: " ▾"; }
+details#watched-group .list { opacity: .7; }

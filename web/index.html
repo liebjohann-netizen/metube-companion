@@ -53,24 +53,26 @@
           <div><span class="num" id="plan-today">–</span><span class="lbl" data-i18n>Today</span></div>
           <div><span class="num" id="plan-yesterday">–</span><span class="lbl" data-i18n>Yesterday</span></div>
           <div><span class="num" id="plan-avg">–</span><span class="lbl" data-i18n>Per day (7 days)</span></div>
-          <div><span class="num" id="plan-cap">–</span><span class="lbl" data-i18n>Max. per day</span></div>
+          <div><span class="num" id="plan-cap">–</span><span class="lbl" data-i18n>Planned today</span></div>
         </div>
         <div class="plan-chart" id="plan-chart" role="img" aria-label="Finished downloads per day, last 14 days"></div>
         <p class="plan-line" id="plan-forecast"></p>
         <ol class="plan-clusters" id="plan-clusters"></ol>
         <p class="plan-line warn" id="plan-blocked" hidden></p>
-        <p class="plan-note" data-i18n>Estimate. Downloads only run while the computer is awake.</p>
+        <p class="plan-note" data-i18n>Fixed start times, computed per day: about every 4 hours 2–5 videos, never at night. A start the computer sleeps through by more than 2 hours is skipped.</p>
       </div>
     </section>
 
     <section class="group" aria-labelledby="active-title" hidden>
-      <h2 id="active-title" data-i18n>Running</h2>
+      <h2 id="active-title"><span data-i18n>Waiting and running</span> <span id="active-count"></span></h2>
       <ul id="active" class="list"></ul>
     </section>
 
-    <section class="group" aria-labelledby="done-title">
+    <!-- Already on the phone: nothing to do here, so collapsed. What still comes is above. -->
+    <details class="group watched" id="done-group">
+      <summary><h2><span id="done-title" data-i18n>On the phone, not watched yet</span> <span id="done-count"></span></h2></summary>
       <div class="grouphead">
-        <h2 id="done-title" data-i18n>History</h2>
+        <span></span>
         <button type="button" class="clearall" id="clearall" hidden data-i18n>Clear all</button>
       </div>
       <div class="clearbar" id="clearbar" hidden role="alertdialog" aria-labelledby="clearq">
@@ -94,7 +96,19 @@
       <ul id="done" class="list"></ul>
       <p id="done-nomatch" class="empty" hidden data-i18n>No matches.</p>
       <p id="done-empty" class="empty" data-i18n>Nothing downloaded yet. Paste a link above and tap a format.</p>
-    </section>
+    </details>
+
+    <!-- Series from other sites (South Park & co.): the phone lists them under series, not as new videos. -->
+    <details class="group watched" id="series-group" hidden>
+      <summary><h2><span data-i18n>Series</span> <span id="series-count"></span></h2></summary>
+      <ul id="series" class="list"></ul>
+    </details>
+
+    <!-- Watched on the phone or laptop (from the plan, PLAN_URL): out of the way, collapsed. -->
+    <details class="group watched" id="watched-group" hidden>
+      <summary><h2><span data-i18n>Already watched</span> <span id="watched-count"></span></h2></summary>
+      <ul id="watched" class="list"></ul>
+    </details>
 
     <details class="card more" id="trash" hidden>
       <summary><span data-i18n>Trash</span><span id="trash-count"></span></summary>

@@ -32,7 +32,15 @@
   }
 
   function classifyCategory(title, channel) {
-    const t = ` ${String(title || '').toLowerCase()} ${String(channel || '').toLowerCase()} `;
+    const ch = String(channel || '').trim();
+    const chLow = ch.toLowerCase();
+    if (chLow.includes('kurzgesagt')) return 'Kurzgesagt';
+    if (chLow === 'simplicissimus') return 'Simplicissimus';
+    if (chLow === 'vsauce') return 'Vsauce';
+    if (chLow === 'veritasium') return 'Veritasium';
+    if (chLow === 'ken') return 'Ken';
+    if (chLow === 'studyflix') return 'Studyflix';
+    const t = ` ${String(title || '').toLowerCase()} ${chLow} `;
     const has = (list) => list.some((k) => t.includes(k));
     if (has(['south park'])) return 'South Park';
     if (has(['anime', 'manga', 'kurzfilm', 'short film', 'animation', 'ghibli', 'naruto', 'one piece'])) return 'Anime & Kurzfilme';
@@ -176,6 +184,18 @@
     className: 'mtc-pill',
     title: 'Swipe auf der YouTube-Startseite automatisch öffnen',
   });
+  const newToYouBtn = el('button', {
+    type: 'button',
+    className: 'mtc-pill mtc-pill-new',
+    textContent: '✨ Neu für mich',
+    title: 'YouTube-Filter „Neu für dich“ aktivieren — frische Themen außerhalb der gewohnten Bubble (Taste N)',
+  });
+  let newToYouActive = false;
+
+  function syncNewToYou() {
+    newToYouBtn.classList.toggle('on', newToYouActive);
+    newToYouBtn.textContent = newToYouActive ? '✨ Neu für mich: An' : '✨ Neu für mich';
+  }
 
   function syncToggles() {
     wlToggle.classList.toggle('on', opts.watchLaterOnRight);
@@ -184,6 +204,7 @@
     nopeToggle.textContent = opts.notInterestedOnLeft ? '✕ Kein Interesse: An' : '✕ Kein Interesse: Aus';
     autoToggle.classList.toggle('on', opts.autoOpen);
     autoToggle.textContent = opts.autoOpen ? 'Auto: An' : 'Auto: Aus';
+    syncNewToYou();
   }
   wlToggle.onclick = () => { opts.watchLaterOnRight = !opts.watchLaterOnRight; saveOpts(); syncToggles(); };
   nopeToggle.onclick = () => { opts.notInterestedOnLeft = !opts.notInterestedOnLeft; saveOpts(); syncToggles(); };
@@ -192,7 +213,7 @@
 
   const topbar = el('div', { className: 'mtc-topbar' },
     search,
-    el('div', { className: 'mtc-toggles' }, wlToggle, nopeToggle, autoToggle)
+    el('div', { className: 'mtc-toggles' }, newToYouBtn, wlToggle, nopeToggle, autoToggle)
   );
 
   const durBadge = el('span', { id: 'mtc-dur' });
@@ -377,7 +398,13 @@
   async function scan() {
     const res = await callBridge('scan');
     const found = (res && res.ok) ? (res.videos || []) : [];
-    if (res && res.ok) loggedIn = !!res.loggedIn;
+    if (res && res.ok) {
+      loggedIn = !!res.loggedIn;
+      if (res.newToYou) {
+        newToYouActive = !!res.newToYou.active;
+        syncNewToYou();
+      }
+    }
 
     for (const v of found) {
       if (!v || !v.id || done.has(v.id) || queuedIds.has(v.id) || (current && current.id === v.id)) continue;
@@ -418,8 +445,41 @@
     hi.src = `https://i.ytimg.com/vi/${id}/maxresdefault.jpg`;
   }
 
+  // Exact upload date ("hochgeladen 06.04.2026 (vor 8 Mon.)"), YouTube's "vor 3 Jahren" only until it is known.
+  function uploadedText(iso) {
+    const d = new Date(iso + 'T12:00:00');
+    const days = Math.floor((Date.now() - d) / 86400000);
+    const age = days < 1 ? 'heute' : days < 31 ? `vor ${days} T.` : days < 365 ? `vor ${Math.floor(days / 30.4)} Mon.`
+      : `vor ${(days / 365.25).toFixed(1).replace('.', ',')} J.`;
+    return `📅 ${d.toLocaleDateString('de-DE')} (${age})`;
+  }
   function formatMetaLine(v) {
-    return [v.channel, v.views, v.published].filter(Boolean).join(' · ');
+    return [v.channel, v.views, v.duration && `⏱ ${v.duration}`, v.uploaded ? uploadedText(v.uploaded) : v.published].filter(Boolean).join(' · ');
+  }
+  function durationText(sec) {
+    const h = Math.floor(sec / 3600), m = Math.floor(sec / 60) % 60, s = String(sec % 60).padStart(2, '0');
+    return h ? `${h}:${String(m).padStart(2, '0')}:${s}` : `${m}:${s}`;
+  }
+  const uploadCache = new Map();
+  async function loadUploadDate(v) {
+    if (v.uploaded && v.duration) return;
+    if (!uploadCache.has(v.id)) {
+      uploadCache.set(v.id, fetch(`/watch?v=${encodeURIComponent(v.id)}`)
+        .then((r) => (r.ok ? r.text() : ''))
+        .then((html) => ({
+          iso: (html.match(/"uploadDate":"(\d{4}-\d{2}-\d{2})/) || html.match(/"publishDate":"(\d{4}-\d{2}-\d{2})/) || [])[1] || '',
+          // Feed cards often carry no length badge; the watch page always has it.
+          len: +((html.match(/"lengthSeconds":"(\d+)"/) || [])[1] || 0),
+        }))
+        .catch(() => ({ iso: '', len: 0 })));
+    }
+    const { iso, len } = await uploadCache.get(v.id);
+    if (iso) v.uploaded = iso;
+    if (len && !v.duration) v.duration = durationText(len);
+    if ((iso || len) && current && current.id === v.id) {
+      channelEl.textContent = formatMetaLine(v);
+      durBadge.textContent = v.duration || '';
+    }
   }
 
   async function showCard(v) {
@@ -444,13 +504,16 @@
 
     titleEl.textContent = v.title || '…';
     channelEl.textContent = formatMetaLine(v);
+    loadUploadDate(v);
 
-    if (!v.title || !v.channel) {
+    // Always: the page shows YouTube's auto-translated title to signed-in users,
+    // oEmbed without cookies returns the original one.
+    {
       try {
-        const r = await fetch(`/oembed?format=json&url=${encodeURIComponent('https://www.youtube.com/watch?v=' + v.id)}`);
+        const r = await fetch(`/oembed?format=json&url=${encodeURIComponent('https://www.youtube.com/watch?v=' + v.id)}`, { credentials: 'omit' });
         if (r.ok) {
           const o = await r.json();
-          if (!v.title && o.title) v.title = o.title;
+          if (o.title) v.title = o.title;
           if (!v.channel && o.author_name) v.channel = o.author_name;
           // If the resolved title matches an already-downloaded file, skip automatically!
           if (current && current.id === v.id && isAlreadyDownloaded(v)) {
@@ -798,6 +861,37 @@
   skipBtn.onclick = () => decide('skip');
   likeBtn.onclick = () => decide('like');
 
+  async function toggleNewToYou(forceOn = null) {
+    const wantOn = forceOn === null ? !newToYouActive : !!forceOn;
+    if (location.pathname !== '/') {
+      sessionStorage.setItem('mtc-swipe-reopen', '1');
+      if (wantOn) sessionStorage.setItem('mtc-swipe-newtoyou', '1');
+      location.href = '/';
+      return;
+    }
+    const mode = wantOn ? 'newToYou' : 'all';
+    const r = await callBridge('selectChip', { mode });
+    if (!r || !r.ok) {
+      setMsg('Chip „Neu für dich“ auf dieser Seite nicht gefunden (evtl. kurz runterscrollen oder Startseite neu laden)', 'err');
+      return;
+    }
+    newToYouActive = wantOn;
+    syncNewToYou();
+    queue.length = 0;
+    queuedIds.clear();
+    current = null;
+    emptyTries = 0;
+    media.replaceChildren();
+    media.style.backgroundImage = '';
+    titleEl.textContent = wantOn ? '✨ Lade „Neu für dich“-Videos …' : 'Lade normalen Feed …';
+    channelEl.textContent = '';
+    durBadge.textContent = '';
+    setMsg(wantOn ? '✨ „Neu für dich“-Feed aktiv — frische Videos außerhalb deiner Bubble' : 'Normaler Startseiten-Feed wieder aktiv', 'ok');
+    clearTimeout(retryTimer);
+    retryTimer = setTimeout(() => { if (!overlay.hidden) next(); }, 1100);
+  }
+  newToYouBtn.onclick = () => toggleNewToYou();
+
   let dismissedUrl = '';
   async function show(on) {
     overlay.hidden = !on;
@@ -806,6 +900,11 @@
       dismissedUrl = '';
       emptyTries = 0;
       await refreshLibrary();
+      if (location.pathname === '/' && sessionStorage.getItem('mtc-swipe-newtoyou') === '1') {
+        sessionStorage.removeItem('mtc-swipe-newtoyou');
+        setTimeout(() => { if (!overlay.hidden) toggleNewToYou(true); }, 600);
+        return;
+      }
       if (!current) next();
     } else {
       dismissedUrl = location.href;
@@ -835,6 +934,7 @@
     else if (e.key === '1') { opts.kind = 'video'; saveOpts(); syncKinds(); }
     else if (e.key === '2') { opts.kind = 'audio'; saveOpts(); syncKinds(); }
     else if (e.key === '3') { opts.kind = 'captions'; saveOpts(); syncKinds(); }
+    else if (e.key === 'n' || e.key === 'N') toggleNewToYou();
     else if (e.key === 'Escape') show(false);
     else return;
     e.preventDefault();

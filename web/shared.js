@@ -65,6 +65,7 @@ const ICON = {
   report: '<svg viewBox="0 0 24 24"><path d="M5 21V4m0 0h11l-2 4 2 4H5"/></svg>',
   open: '<svg viewBox="0 0 24 24"><path d="M14 4h6v6M20 4l-9 9M18 14v4a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h4"/></svg>',
   thumbnail: '<svg viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="16" rx="3"/><circle cx="9" cy="10" r="2"/><path d="M21 16l-5-5-9 9"/></svg>',
+  now: '<svg viewBox="0 0 24 24"><path d="M12 4v11m-4.5-4.5L12 15l4.5-4.5M5 20h14"/></svg>',
   del: '<svg viewBox="0 0 24 24"><path d="M4 7h16M10 11v6M14 11v6M6 7l1 12a2 2 0 0 0 2 2h6a2 2 0 0 0 2-2l1-12M9 7V4h6v3"/></svg>',
 };
 const SPIN = '<svg class="spin" viewBox="0 0 24 24"><circle cx="12" cy="12" r="8" stroke-dasharray="36 52"/></svg>';
@@ -101,9 +102,10 @@ function normalizePrefs(raw) {
 }
 
 // Body for MeTube's /add (without url and language): PAYLOADS plus the prefs.
+// auto_start false: the job waits as "pending" until the media hub's schedule starts it.
 function buildPayload(kind, prefs) {
   const p = normalizePrefs(prefs);
-  const body = Object.assign({}, PAYLOADS[kind] || PAYLOADS.video);
+  const body = Object.assign({ auto_start: false }, PAYLOADS[kind] || PAYLOADS.video);
   if (kind === 'video') body.quality = p.videoQuality;
   if (kind === 'audio') body.format = p.audioFormat;
   return body;
@@ -320,6 +322,7 @@ function progress(job, progs) {
   const s = progs.get(key) || { part: 1, last: 0, shown: 0 };
   progs.set(key, s);
   const p = Number(job.percent);
+  if (job.status === 'pending') return { pct: 0, verb: t('waiting') };  // still: waits for its start time
   if (job.status === 'downloading' && isFinite(p)) {
     if (p < s.last - 50) s.part += 1;   // next track starts at 0
     s.last = p;
@@ -525,7 +528,7 @@ function updateFormatCells(cells, { busy, files, failed, itemKind, panelHidden, 
     const job = busy.get(f.kind);
     const run = job ? progress(job, progs) : null;
     c.classList.toggle('wait', !!run && run.pct === null);
-    c.style.setProperty('--p', (run && run.pct !== null ? Math.max(4, run.pct) : 0) + '%');
+    c.style.setProperty('--p', (run && run.pct ? Math.max(4, run.pct) : 0) + '%');
     if (run) verb = run.verb;
     if (!c.classList.contains('cancel') && c.querySelector('.verb').textContent !== verb) setVerb(c, verb);
     if (was === 'busy' && state === 'have') {

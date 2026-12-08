@@ -168,6 +168,11 @@
   border-color: rgba(239, 68, 68, 0.55);
   color: #fecaca;
 }
+.mtc-pill.on.mtc-pill-new {
+  background: rgba(168, 85, 247, 0.24);
+  border-color: rgba(192, 132, 252, 0.65);
+  color: #f3e8ff;
+}
 
 .mtc-stage {
   position: relative;

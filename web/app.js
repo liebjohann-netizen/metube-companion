@@ -14,6 +14,7 @@ const el = {
   url: $('url'), tiles: $('tiles'), status: $('status'),
   active: $('active'),
   done: $('done'), doneEmpty: $('done-empty'),
+  watched: $('watched'), watchedGroup: $('watched-group'), watchedCount: $('watched-count'),
   conn: $('conn'), toast: $('toast'),
   cookieFile: $('cookie-file'), cookieStatus: $('cookie-status'), cookieDelete: $('cookie-delete'),
 };
@@ -396,6 +397,7 @@ function makeNode() {
   const b = {
     report: button('', t('Report this problem on GitHub'), ICON.report, 'a'),
     open: button('open', t('Open original'), ICON.open, 'a'),
+    now: button('now', t('Download now instead of waiting for the schedule'), ICON.now),
     del: button('del', t('Delete'), ICON.del),
   };
   b.del.insertAdjacentHTML('beforeend', '<span class="ask">' + t('Delete?') + '</span>');
@@ -451,6 +453,25 @@ function makeNode() {
       saveMd(n.item, await textOf(n));
       flash(md);
     } catch (e) { toast(t('Download failed: {msg}', { msg: e.message }), true); }
+  });
+
+  // Waiting for the schedule (pending): start it right away.
+  b.now.addEventListener('click', async () => {
+    b.now.disabled = true;
+    try {
+      // From the plan's waiting list (not in MeTube yet) or MeTube's own pending.
+      const res = n.item.backlog
+        ? await fetch('/plan/now', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ url: n.item.url }) })
+          .then(async (r) => (r.ok ? r.json() : { status: 'error', msg: ((await r.json().catch(() => ({}))).detail) || r.statusText }))
+        : await post('/start', { ids: [n.item.url] });
+      if (res && res.status === 'error') throw new Error(res.msg || t('MeTube refused.'));
+      toast(t('Download starts now.'));
+    } catch (e) {
+      toast(t('That did not work: {msg}', { msg: e.message }), true);
+    } finally {
+      b.now.disabled = false;
+      refresh();
+    }
   });
 
   // Delete is the only action that asks first: the first tap shows "Delete?",
@@ -517,7 +538,8 @@ document.addEventListener('click', (e) => {
 
 function update(n, item, where) {
   const kind = item.download_type || 'video';
-  const running = where === 'queue';
+  // Waiting for its start time (pending) is not running: no bar, nothing moves.
+  const running = where === 'queue' && item.status !== 'pending';
   const failed = isFailed(item);
   const finished = !running && !failed;
 
@@ -536,8 +558,9 @@ function update(n, item, where) {
   const web = isWebUrl(item.url);
   if (web) title.href = item.url; else title.removeAttribute('href');
   const run = running ? progress(item, progs) : null;
-  const fallbackMeta = failed ? failReason(item) : item.status === 'finished' ? t('done') : (item.msg || item.status || '');
-  const waitMeta = running && (!run || run.pct === null) ? planMeta(item.url) : '';
+  const fallbackMeta = failed ? failReason(item) : item.status === 'finished'
+    ? (watchedIds.has(ytId(item.url)) ? t('watched') : t('downloaded')) : (item.msg || item.status || '');
+  const waitMeta = item.status === 'pending' ? planMeta(item.url) : '';
   const up = uploadedText(uploadedOf(item.url));
   li.querySelector('.meta').textContent = [waitMeta || (run ? run.verb : (finished && ageText(n.files)) || fallbackMeta), up].filter(Boolean).join(' · ');
   li.querySelector('.meta').title = finished && KEEP_DAYS ? t('Files are deleted automatically {n} days after download.', { n: KEEP_DAYS }) : '';
@@ -568,7 +591,7 @@ function update(n, item, where) {
   // Without a link there is nothing to request from.
   Object.values(cells).forEach((c) => { c.hidden = !web && !!item.orphan && c.dataset.state === 'missing'; });
 
-  const show = { report: failed, open: !running && web, del: true };
+  const show = { report: failed, open: !running && web, now: item.status === 'pending', del: !item.backlog };
   Object.keys(show).forEach((k) => { b[k].hidden = !show[k]; });
   if (moved) {
     li.classList.add('arrive');
@@ -668,6 +691,11 @@ async function doRefresh() {
     // New videos appear under "Running", further formats of a known video run
     // inside its card.
     const fresh = queue.filter((i) => !known.has(i.url));
+    // Everything else that waits for the schedule, in start order: the plan's own waiting list.
+    const queued = new Set(fresh.map((i) => i.url));
+    ((plan && plan.backlog) || []).forEach((b) => {
+      if (!queued.has(b.url) && !known.has(b.url)) fresh.push({ ...b, status: 'pending', backlog: true });
+    });
     const live = new Set(queue.map((i) => i.url + '|' + (i.download_type || 'video')));
     for (const key of progs.keys()) if (!live.has(key)) progs.delete(key);
     const seen = new Set();
@@ -680,10 +708,24 @@ async function doRefresh() {
       return n.li;
     });
     place(el.active, build(fresh, 'queue'));
-    place(el.done, build(done.concat(orph), 'done'));
+    // Watched (phone or laptop, via the plan) go to the collapsed group at the bottom.
+    const isWatched = (i) => watchedIds.has(ytId(i.url));
+    const watchedDone = done.filter(isWatched);
+    // Not from YouTube (South Park & co.): series, counted apart like on the phone.
+    const isSeries = (i) => !isWatched(i) && !ytId(i.url) && i.status === 'finished';
+    const series = done.filter(isSeries);
+    place(el.done, build(done.filter((i) => !isWatched(i) && !isSeries(i)).concat(orph), 'done'));
+    place($('series'), build(series, 'done'));
+    $('series-group').hidden = !series.length;
+    $('series-count').textContent = '(' + series.length + ')';
+    place(el.watched, build(watchedDone, 'done'));
+    el.watchedGroup.hidden = !watchedDone.length;
+    el.watchedCount.textContent = watchedDone.length ? '(' + watchedDone.length + ')' : '';
+    $('done-count').textContent = '(' + el.done.children.length + ')';
     wasQueued = new Set(queue.map((i) => i.url));
     for (const [key, n] of nodes) if (!seen.has(key)) { n.li.remove(); nodes.delete(key); }
     el.active.closest('section').hidden = fresh.length === 0;
+    $('active-count').textContent = '(' + fresh.length + ')';
     el.doneEmpty.hidden = el.done.children.length > 0;
     applyFilter();
     lastDone = done;
@@ -935,15 +977,14 @@ el.cookieDelete.addEventListener('click', async () => {
 const PLAN_MS = 30000;
 const escapeHtml = (s) => String(s).replace(/[&<>"']/g, (c) => '&#' + c.charCodeAt(0) + ';');
 let plan = null;
-const planByUrl = new Map();
+let watchedIds = new Set();
 
 const clock = (s) => new Date(s * 1000).toLocaleTimeString(document.documentElement.lang, { hour: '2-digit', minute: '2-digit' });
 const dayName = (iso) => new Date(iso + 'T12:00:00').toLocaleDateString(document.documentElement.lang, { weekday: 'short', day: '2-digit' });
-const mins = (s) => Math.max(0, Math.round(s / 60));
+const when = (ts) => (new Date(ts * 1000).toDateString() === new Date().toDateString() ? '' : dayName(new Date(ts * 1000).toLocaleDateString('sv-SE')) + ' ') + clock(ts);
 const isToday = (iso) => iso === new Date().toLocaleDateString('sv-SE');
 
 // "uploaded 06/04/2026 (6 mo. ago)" for a YouTube URL, or '' when the plan has no date.
-const ytId = (url) => (String(url).match(/(?:[?&]v=|youtu\.be\/|shorts\/)([\w-]{11})/) || [])[1];
 const uploadedOf = (url) => (plan && plan.uploaded && plan.uploaded[ytId(url)]) || '';
 function uploadedText(iso) {
   if (!iso) return '';
@@ -955,18 +996,11 @@ function uploadedText(iso) {
   return t('uploaded {date} ({age})', { date: d.toLocaleDateString(document.documentElement.lang), age });
 }
 
-// Meta line of a running job that waits for its start, or '' when unknown.
+// Meta line of a job that waits for its fixed start time, or '' when unknown.
 function planMeta(url) {
-  const p = planByUrl.get(url);
-  if (!p || !p.start_lo || p.percent != null) return '';
-  const now = Date.now() / 1000;
-  if (p.start_lo > now) {
-    const vars = { from: clock(p.start_lo), to: clock(p.start_hi), a: mins(p.start_lo - now), b: mins(p.start_hi - now) };
-    return p.pause_since
-      ? t('Waiting since {since}, starts {from}–{to} (in {a}–{b} min)', { ...vars, since: clock(p.pause_since) })
-      : t('Starts {from}–{to} (in {a}–{b} min)', vars);
-  }
-  return t('Starts any minute (by {to})', { to: clock(p.start_hi) });
+  if (!plan) return '';
+  const at = plan.slot_of && plan.slot_of[ytId(url)];
+  return at ? t('Starts {time}', { time: when(at) }) : t('Waits for a later start');
 }
 
 function renderPlan() {
@@ -977,7 +1011,7 @@ function renderPlan() {
   $('plan-today').textContent = plan.today;
   $('plan-yesterday').textContent = plan.yesterday;
   $('plan-avg').textContent = fmt(plan.avg7);
-  $('plan-cap').textContent = '~' + plan.capacity_per_day;
+  $('plan-cap').textContent = plan.capacity_per_day;
 
   const days = plan.days || [];
   const max = Math.max(1, ...days.map((d) => d.count));
@@ -993,22 +1027,19 @@ function renderPlan() {
     ? '<strong>' + escapeHtml(t('Planned')) + ':</strong> ' + fc.map((f) =>
       escapeHtml(isToday(f.date) ? t('rest of today') : dayName(f.date)) + ' <strong>' + f.count + '</strong>').join(' · ')
     : escapeHtml(t('Nothing planned.'));
-  // Next clusters: consecutive jobs of the same folder with their time window.
-  const when = (ts) => (new Date(ts * 1000).toDateString() === new Date().toDateString() ? '' : dayName(new Date(ts * 1000).toLocaleDateString('sv-SE')) + ' ') + clock(ts);
+  // Next start times of the daily schedule, each with its videos.
   $('plan-clusters').innerHTML = (plan.clusters || []).map((c) =>
-    '<li><details><summary><span class="cl-time">' + escapeHtml(when(c.start) + (c.count > 1 ? ' – ' + clock(c.end) : '')) + '</span>' +
+    '<li><details><summary><span class="cl-time">' + escapeHtml(when(c.start)) + '</span>' +
     '<span class="cl-folder">' + escapeHtml(c.folder || t('Unsorted')) + '</span>' +
     '<span class="cl-count">' + escapeHtml(c.count === 1 ? t('{n} job', { n: 1 }) : t('{n} jobs', { n: c.count })) + '</span></summary>' +
     '<ul>' + c.videos.map((v) => '<li>' + escapeHtml(v.title || '') +
       (v.uploaded ? ' <span class="cl-age">· ' + escapeHtml(uploadedText(v.uploaded)) + '</span>' : '') + '</li>').join('') +
     '</ul></details></li>').join('');
+  const skipped = (plan.log || []).filter((e) => e.skipped).slice(-1)[0];
   const blocked = $('plan-blocked');
-  blocked.hidden = !plan.blocked;
-  if (plan.blocked) {
-    blocked.textContent = plan.guard_next
-      ? t('{n} jobs blocked by YouTube (429), the next one is retried from {time}.', { n: plan.blocked, time: clock(plan.guard_next) })
-      : t('{n} jobs blocked by YouTube (429).', { n: plan.blocked });
-  }
+  blocked.hidden = !plan.blocked && !skipped;
+  blocked.textContent = plan.blocked ? t('{n} jobs blocked by YouTube (429).', { n: plan.blocked })
+    : skipped ? t('Start at {time} skipped: {why}', { time: clock(skipped.at), why: skipped.skipped }) : '';
 }
 
 async function loadPlan() {
@@ -1018,8 +1049,9 @@ async function loadPlan() {
   } catch {
     plan = null;
   }
-  planByUrl.clear();
-  ((plan && plan.queue) || []).forEach((q) => planByUrl.set(q.url, q));
+  const before = watchedIds.size;
+  watchedIds = new Set((plan && plan.watched) || []);
+  if (watchedIds.size !== before) refresh();
   renderPlan();
 }
 
