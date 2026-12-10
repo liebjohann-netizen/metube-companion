@@ -363,6 +363,38 @@
     }
   }
 
+  // ---- Watch Later → phone ---------------------------------------------------
+  // Whatever is added to YouTube's "Watch Later" from now on is downloaded
+  // (≤ 50 min, not already in the library). What was in it at the first sync
+  // is the old backlog and stays ignored. Comparison is against the last
+  // snapshot, so removing a video and adding it again counts as new.
+  const WL_MAX_SECONDS = 50 * 60;
+  async function syncWatchLater() {
+    const now = Date.now();
+    const st = await chrome.storage.local.get(['wlKnown', 'wlSyncAt']);
+    if (st.wlSyncAt && now - st.wlSyncAt < 60 * 1000) return; // another tab just did it
+    await chrome.storage.local.set({ wlSyncAt: now });
+    const r = await callBridge('readWatchLater', {}, 60000);
+    if (!r || !r.ok) return;
+    if (!Array.isArray(st.wlKnown)) { // first sync: snapshot = old backlog
+      await chrome.storage.local.set({ wlKnown: r.videos.map((v) => v.id) });
+      return;
+    }
+    const known = new Set(st.wlKnown);
+    const failed = new Set();
+    let sent = 0;
+    for (const v of r.videos) {
+      if (known.has(v.id) || !v.playable || isAlreadyDownloaded(v)) continue;
+      if (!v.seconds || v.seconds > WL_MAX_SECONDS || v.watchedPct >= 90) continue;
+      const url = 'https://www.youtube.com/watch?v=' + v.id;
+      const res = await chrome.runtime.sendMessage({ type: 'send', url, kind: 'video', folder: classifyCategory(v.title, v.channel) })
+        .catch(() => null);
+      if (res && res.ok) { sent += 1; existingIds.add(v.id); } else failed.add(v.id); // retried next sync
+    }
+    await chrome.storage.local.set({ wlKnown: r.videos.map((v) => v.id).filter((id) => !failed.has(id)) });
+    if (sent && !overlay.hidden) setMsg(`⏱ ${sent} neue${sent === 1 ? 's' : ''} „Später ansehen“-Video${sent === 1 ? '' : 's'} fürs Handy eingeplant`, 'ok');
+  }
+
   async function refreshLibrary() {
     try {
       const res = await chrome.runtime.sendMessage({ type: 'library-status' });
@@ -984,6 +1016,10 @@
 
   // Always sync Jellyfin-watched videos to YouTube on any YouTube visit (even if Swipe stays closed)
   setTimeout(() => { refreshLibrary().catch(() => {}); }, 2000);
+  // After the library is loaded (dedup), then every 15 min while YouTube is open
+  const wlTick = () => refreshLibrary().then(syncWatchLater).catch(() => {});
+  setTimeout(wlTick, 8000);
+  setInterval(wlTick, 15 * 60 * 1000);
 
   maybeAutoOpen(1000);
 })();

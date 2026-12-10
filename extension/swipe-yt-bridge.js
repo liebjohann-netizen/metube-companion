@@ -81,7 +81,42 @@
       body: JSON.stringify(Object.assign({ context }, payload)),
     });
     if (!res.ok) return { ok: false, reason: 'http-' + res.status };
-    return { ok: true };
+    return { ok: true, data: await res.json().catch(() => null) };
+  }
+
+  // Every video in "Watch Later" (all pages). Walks the response generically
+  // instead of a fixed path, so small layout changes by YouTube don't break it.
+  async function readWatchLater() {
+    const videos = [];
+    let payload = { browseId: 'VLWL' };
+    for (let page = 0; page < 30 && payload; page++) {
+      const r = await innertube('browse', payload);
+      if (!r.ok) return r;
+      payload = null;
+      (function walk(o) {
+        if (!o || typeof o !== 'object') return;
+        if (o.playlistVideoRenderer) {
+          const v = o.playlistVideoRenderer;
+          const overlay = (v.thumbnailOverlays || []).find((x) => x.thumbnailOverlayResumePlaybackRenderer);
+          videos.push({
+            id: v.videoId,
+            title: v.title?.runs?.map((x) => x.text).join('') || v.title?.simpleText || '',
+            channel: v.shortBylineText?.runs?.[0]?.text || '',
+            seconds: Number(v.lengthSeconds) || 0,
+            watchedPct: overlay?.thumbnailOverlayResumePlaybackRenderer?.percentDurationWatched || 0,
+            playable: v.isPlayable !== false,
+          });
+          return;
+        }
+        const token = o.continuationItemRenderer?.continuationEndpoint?.continuationCommand?.token;
+        if (token) payload = { continuation: token };
+        for (const k in o) walk(o[k]);
+      })(r.data);
+    }
+    // ponytail: zero videos = probably a YouTube layout change; treated as failure so the
+    // baseline is never set from an empty read (an empty Watch Later just waits for its first video).
+    if (!videos.length) return { ok: false, reason: 'empty-or-unparsed' };
+    return { ok: true, videos: videos.filter((v) => validVideoId(v.id)) };
   }
 
   function textOf(obj) {
@@ -418,6 +453,9 @@
         playlistId: 'WL',
         actions: [{ action: 'ACTION_ADD_VIDEO', addedVideoId: payload.videoId }],
       });
+    }
+    if (action === 'readWatchLater') {
+      return readWatchLater();
     }
     if (action === 'removeFromWatchLater') {
       if (!validVideoId(payload?.videoId)) return { ok: false, reason: 'invalid-id' };
